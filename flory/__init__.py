@@ -44,5 +44,5 @@ from .interaction import (
     FloryHugginsInteraction,
     InteractionBase,
 )
-from .mcmp import CoexistingPhasesFinder
+from .mcmp import CanonicalNewtonPhasesFinder, CoexistingPhasesFinder
 from .shortcut import find_coexisting_phases, prepare_reactions
