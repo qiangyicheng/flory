@@ -24,26 +24,27 @@ class EnsembleBaseCompiled:
         raise NotImplementedError
 
     def normalize(
-        self, phis_comp: np.ndarray, Qs: np.ndarray, masks: np.ndarray
+        self, phis_comp: np.ndarray, log_Qs: np.ndarray, masks: np.ndarray
     ) -> np.ndarray:
         r"""Normalize the volume fractions of components.
 
-        This method normalizes the Boltzmann factor stored in :paramref:`phis_comp` into
-        volume fractions of all components :math:`\phi_i^{(m)}` and save it back to
-        :paramref:`phis_comp`, making use of the single molecule partition function in
-        :paramref:`Qs`. The exact form of such normalization depends on the emsemble. This
-        method must report the incompressibility :math:`\sum_i \phi_i^{(m)} -1`. Note that
-        this function is only aware of the number of components :math:`N_\mathrm{C}`.
-        Mapping from/to features are handled by :mod:`~flory.entropy`.
+        This method converts the log Boltzmann factors stored in :paramref:`phis_comp`
+        into volume fractions of all components :math:`\phi_i^{(m)}` and saves them back
+        to :paramref:`phis_comp`, making use of the log single molecule partition
+        functions in :paramref:`log_Qs`. The exact form of such normalization depends on
+        the ensemble. This method must report the incompressibility
+        :math:`\sum_i \phi_i^{(m)} - 1`. Note that this function is only aware of the
+        number of components :math:`N_\mathrm{C}`. Mapping from/to features is handled
+        by :mod:`~flory.entropy`.
 
         Args:
             phis_comp:
-                Mutable. The 2D array with the size of :math:`N_\mathrm{C} \times N_\mathrm{M}`, containing
-                Boltzmann factors of the components, which are proportional
-                to resulting volume fractions.
-            Qs:
+                Mutable. The 2D array with the size of :math:`N_\mathrm{C} \times N_\mathrm{M}`,
+                containing log Boltzmann factors of the components, updated in-place to
+                the resulting volume fractions.
+            log_Qs:
                 Constant. The 1D array with the size of :math:`N_\mathrm{C}`, containing
-                single molecule partition functions of the components.
+                log single molecule partition functions of the components.
             masks:
                 Constant. The 1D array with the size of :math:`N_\mathrm{M}`, containing the masks to
                 mark whether the compartment is living or not.

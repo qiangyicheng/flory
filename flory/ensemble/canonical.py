@@ -53,28 +53,36 @@ class CanonicalEnsembleCompiled(EnsembleBaseCompiled):
         return self._num_comp
 
     def normalize(
-        self, phis_comp: np.ndarray, Qs: np.ndarray, masks: np.ndarray
+        self, phis_comp: np.ndarray, log_Qs: np.ndarray, masks: np.ndarray
     ) -> np.ndarray:
         r"""Normalize component fractions in canonical ensemble.
 
         Args:
             phis_comp:
-                Mutable component Boltzmann factors, updated in-place to normalized
+                Mutable component log Boltzmann factors, updated in-place to normalized
                 fractions.
-            Qs:
-                Single molecule partition functions of components.
+            log_Qs:
+                Log single molecule partition functions of components.
             masks:
                 Masks indicating whether compartments are active.
 
         Returns:
             The incompressibility in each compartment.
         """
-        incomp = -1.0 * np.ones_like(phis_comp[0])
+        num_part = masks.shape[0]
+        incomp = -1.0 * np.ones((num_part,))
         for itr_comp in range(self._num_comp):
-            factor = self._phi_means[itr_comp] / Qs[itr_comp]
-            phis_comp[itr_comp] = factor * phis_comp[itr_comp] * masks
-            incomp += phis_comp[itr_comp]
-        incomp *= masks
+            phi_mean = self._phi_means[itr_comp]
+            log_q = log_Qs[itr_comp]
+            for itr_part in range(num_part):
+                if masks[itr_part] > 0.0:
+                    val = phi_mean * np.exp(phis_comp[itr_comp, itr_part] - log_q)
+                    phis_comp[itr_comp, itr_part] = val
+                    incomp[itr_part] += val
+                else:
+                    phis_comp[itr_comp, itr_part] = 0.0
+        for itr_part in range(num_part):
+            incomp[itr_part] *= masks[itr_part]
         return incomp
 
 

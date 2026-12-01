@@ -61,9 +61,8 @@ class SemiGrandCanonicalEnsembleCompiled(EnsembleBaseCompiled):
                 :math:`N_\mathrm{C}` is inferred from this array.
             constraint:
                 1D array with the size of :math:`N_\mathrm{C}`, containing the total
-                fractions :math:`\bar\phi_i` or the scaled activities
-                :math:`e^{l_i \mu_i - 1}`, depending on whether they are treated as
-                canonical or not.
+                fractions :math:`\bar\phi_i` for canonical components or the log scaled
+                activities :math:`l_i \mu_i - 1` for grand-canonical components.
         """
         self._num_comp = is_canonical.shape[0]
         self._is_canonical = is_canonical
@@ -74,36 +73,48 @@ class SemiGrandCanonicalEnsembleCompiled(EnsembleBaseCompiled):
         return self._num_comp
 
     def normalize(
-        self, phis_comp: np.ndarray, Qs: np.ndarray, masks: np.ndarray
+        self, phis_comp: np.ndarray, log_Qs: np.ndarray, masks: np.ndarray
     ) -> np.ndarray:
-        r"""Scale Boltzmann factors to component fractions.
+        r"""Scale log Boltzmann factors to component fractions.
 
         Args:
             phis_comp:
-                Mutable component Boltzmann factors, updated in-place to component
+                Mutable component log Boltzmann factors, updated in-place to component
                 fractions.
-            Qs:
-                Single molecule partition functions of components. This parameter is
-                unused for grand canonical normalization.
+            log_Qs:
+                Log single molecule partition functions of components. This parameter is
+                unused for grand canonical components.
             masks:
                 Masks indicating whether compartments are active.
 
         Returns:
             The incompressibility in each compartment.
         """
-        incomp = -1.0 * np.ones_like(phis_comp[0])
+        num_part = masks.shape[0]
+        incomp = -1.0 * np.ones((num_part,))
         for itr_comp in range(self._num_comp):
+            c_val = self._constraint[itr_comp]
             if self._is_canonical[itr_comp]:
                 # treat component as canonical
-                factor = self._constraint[itr_comp] / Qs[itr_comp]
-                phis_comp[itr_comp] = factor * phis_comp[itr_comp] * masks
+                log_q = log_Qs[itr_comp]
+                for itr_part in range(num_part):
+                    if masks[itr_part] > 0.0:
+                        val = c_val * np.exp(phis_comp[itr_comp, itr_part] - log_q)
+                        phis_comp[itr_comp, itr_part] = val
+                        incomp[itr_part] += val
+                    else:
+                        phis_comp[itr_comp, itr_part] = 0.0
             else:
-                # treat component as grand-canonical
-                phis_comp[itr_comp] = (
-                    self._constraint[itr_comp] * phis_comp[itr_comp] * masks
-                )
-            incomp += phis_comp[itr_comp]
-        incomp *= masks
+                # treat component as grand-canonical (c_val is log scaled activity)
+                for itr_part in range(num_part):
+                    if masks[itr_part] > 0.0:
+                        val = np.exp(c_val + phis_comp[itr_comp, itr_part])
+                        phis_comp[itr_comp, itr_part] = val
+                        incomp[itr_part] += val
+                    else:
+                        phis_comp[itr_comp, itr_part] = 0.0
+        for itr_part in range(num_part):
+            incomp[itr_part] *= masks[itr_part]
         return incomp
 
 
@@ -135,6 +146,7 @@ class SemiGrandCanonicalEnsemble(EnsembleBase):
 
         shape = (num_comp,)
         self._is_canonical = convert_and_broadcast(is_canonical, shape, dtype=bool)
+        self._log_scaled_activities = np.full(shape, np.nan, dtype=float)
         # using the setter here also runs the check on the total fractions
         self.constraint = convert_and_broadcast(constraint, shape)
 
@@ -177,7 +189,8 @@ class SemiGrandCanonicalEnsemble(EnsembleBase):
                 Updated constraints.
         """
         shape = (self.num_comp,)
-        self._constraint = convert_and_broadcast(constraint_new, shape)
+        self._constraint = convert_and_broadcast(constraint_new, shape, dtype=float)
+        self._log_scaled_activities = np.full(shape, np.nan, dtype=float)
         self._check()
 
     def set_chemical_potential(
@@ -196,7 +209,10 @@ class SemiGrandCanonicalEnsemble(EnsembleBase):
         """
         if self.is_canonical[comp_id]:
             raise ValueError(f"Component {comp_id} is set to `canonical`")
-        self.constraint[comp_id] = np.exp(size * mu - 1)
+        log_act = float(size * mu - 1.0)
+        self._log_scaled_activities[comp_id] = log_act
+        with np.errstate(over="ignore", under="ignore"):
+            self.constraint[comp_id] = np.exp(log_act)
 
     def _compiled_impl(self) -> SemiGrandCanonicalEnsembleCompiled:
         """Implementation of creating a compiled ensemble instance.
@@ -208,7 +224,21 @@ class SemiGrandCanonicalEnsemble(EnsembleBase):
         Returns:
             : Instance of :class:`SemiGrandCanonicalEnsembleCompiled`.
         """
+        compiled_constraint = self._constraint.astype(np.float64).copy()
+        with np.errstate(divide="ignore", over="ignore", under="ignore"):
+            for itr_comp in range(self.num_comp):
+                if not self._is_canonical[itr_comp]:
+                    log_act = self._log_scaled_activities[itr_comp]
+                    if not np.isnan(log_act) and self._constraint[itr_comp] == np.exp(
+                        log_act
+                    ):
+                        compiled_constraint[itr_comp] = log_act
+                    else:
+                        compiled_constraint[itr_comp] = np.log(
+                            self._constraint[itr_comp]
+                        )
 
         return SemiGrandCanonicalEnsembleCompiled(
-            is_canonical=self._is_canonical, constraint=self._constraint
+            is_canonical=np.ascontiguousarray(self._is_canonical, dtype=np.bool_),
+            constraint=np.ascontiguousarray(compiled_constraint, dtype=np.float64),
         )

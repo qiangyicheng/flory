@@ -69,30 +69,49 @@ class IdealGasPolydispersedEntropyCompiled(EntropyBaseCompiled):
     def partition(
         self, phis_comp: np.ndarray, omegas: np.ndarray, Js: np.ndarray
     ) -> np.ndarray:
-        r"""Calculate Boltzmann factors and single molecule partition functions.
+        r"""Calculate log Boltzmann factors and log single molecule partition functions.
 
         Args:
             phis_comp:
-                Output array storing component Boltzmann factors.
+                Output array storing component log Boltzmann factors.
             omegas:
                 Mean fields for features.
             Js:
                 Relative compartment volumes :math:`J_m`.
 
         Returns:
-            The single molecule partition functions of components.
+            The log single molecule partition functions of components :math:`\ln Q_i`.
         """
-        Qs = np.zeros((self._num_comp,))
+        num_part = Js.shape[0]
+        log_Qs = np.full((self._num_comp,), -np.inf)
         total_Js = Js.sum()
+        if total_Js <= 0.0:
+            return log_Qs
 
         itr_comp = 0
         for itr_feat in range(self._num_feat):
             for _ in range(self._num_comp_per_feat[itr_feat]):
-                phis_comp[itr_comp] = np.exp(-omegas[itr_feat] * self._sizes[itr_comp])
-                Qs[itr_comp] = (phis_comp[itr_comp] * Js).sum()
-                Qs[itr_comp] /= total_Js
+                size = self._sizes[itr_comp]
+                max_log_p = -np.inf
+                for itr_part in range(num_part):
+                    log_p = -omegas[itr_feat, itr_part] * size
+                    phis_comp[itr_comp, itr_part] = log_p
+                    if Js[itr_part] > 0.0 and log_p > max_log_p:
+                        max_log_p = log_p
+
+                if np.isfinite(max_log_p):
+                    q_shifted = 0.0
+                    for itr_part in range(num_part):
+                        if Js[itr_part] > 0.0:
+                            q_shifted += (
+                                np.exp(phis_comp[itr_comp, itr_part] - max_log_p)
+                                * Js[itr_part]
+                            )
+                    log_Qs[itr_comp] = max_log_p + np.log(q_shifted / total_Js)
+                else:
+                    log_Qs[itr_comp] = max_log_p
                 itr_comp += 1
-        return Qs
+        return log_Qs
 
     def comp_to_feat(self, phis_feat: np.ndarray, phis_comp: np.ndarray) -> None:
         r"""Convert component fractions to feature fractions.

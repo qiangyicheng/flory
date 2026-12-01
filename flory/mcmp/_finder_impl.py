@@ -341,9 +341,13 @@ def multicomponent_self_consistent_metastep(
         n_valid_phase = int(masks.sum())
         Js *= masks
 
-        # calculate volume fractions, single molecular partition function Q and incompressibility
-        Qs = entropy.partition(phis_comp, omegas, Js)  # modifies phis_comp directly
-        incomp = ensemble.normalize(phis_comp, Qs, masks)  # modifies phis_comp directly
+        # calculate log Boltzmann factors, log partition functions, volume fractions, and incompressibility
+        log_Qs = entropy.partition(
+            phis_comp, omegas, Js
+        )  # stores log Boltzmann factors in phis_comp
+        incomp = ensemble.normalize(
+            phis_comp, log_Qs, masks
+        )  # normalizes phis_comp to volume fractions
         entropy.comp_to_feat(phis_feat, phis_comp)  # modifies phis_feat directly
         max_abs_incomp = np.abs(incomp).max()
 
