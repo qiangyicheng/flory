@@ -25,7 +25,7 @@ def test_plotting():
     assert isinstance(image, mpl.collections.QuadMesh)
 
     #Now check that it also works when passing an axes object
-    fig, ax = mpl.pyplot.subplots()
+    _fig, ax = mpl.pyplot.subplots()
     image = phases_res.plot(ax=ax)
     assert isinstance(image, mpl.collections.QuadMesh)
 

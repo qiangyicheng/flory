@@ -33,6 +33,18 @@ class CanonicalEnsembleCompiled(EnsembleBaseCompiled):
             \phi_i^{(m)} &= \frac{\bar{\phi}_i}{Q_i} p_i^{(m)} \\
             Q_i &= \sum_m p_i^{(m)} J_m .
 
+    **Log-space Scaling**: To improve numerical stability and precision when dealing with
+    very large or very small partition functions, this class performs calculations in
+    log-space. The Boltzmann factors and partition functions are represented as logarithms,
+    and the normalization is computed as:
+
+        .. math::
+            \phi_i^{(m)} = \bar{\phi}_i \exp(\log p_i^{(m)} - \log Q_i)
+
+    This avoids overflow/underflow issues inherent in direct computation with
+    exponentially-weighted values, which is especially important for systems with large
+    free energy differences.
+
     Since (translational) entropy is always defined for each component, this class is only
     aware of the component-based description of the system.
     """
@@ -133,7 +145,7 @@ class CanonicalEnsemble(EnsembleBase):
                 "The sum of phi_means is not 1. In incompressible system the iteration may never converge."
             )
 
-    def _compiled_impl(self) -> CanonicalEnsembleCompiled:
+    def _compiled_impl(self) -> CanonicalEnsembleCompiled:  # type: ignore
         """Implementation of creating a compiled ensemble instance.
 
         This method overwrites the interface
