@@ -214,7 +214,7 @@ class SemiGrandCanonicalEnsemble(EnsembleBase):
         with np.errstate(over="ignore", under="ignore"):
             self.constraint[comp_id] = np.exp(log_act)
 
-    def _compiled_impl(self) -> SemiGrandCanonicalEnsembleCompiled:
+    def _compiled_impl(self) -> SemiGrandCanonicalEnsembleCompiled:  # type: ignore
         """Implementation of creating a compiled ensemble instance.
 
         This method overwrites the interface
@@ -224,21 +224,16 @@ class SemiGrandCanonicalEnsemble(EnsembleBase):
         Returns:
             : Instance of :class:`SemiGrandCanonicalEnsembleCompiled`.
         """
-        compiled_constraint = self._constraint.astype(np.float64).copy()
+        constraint = np.ascontiguousarray(self._constraint, dtype=np.float64).copy()
+        is_canonical = np.ascontiguousarray(self._is_canonical, dtype=np.bool_)
+
+        # Keep the original log activity to avoid round-tripping through exp;
+        # constraints set directly are converted to log space here.
+        log_act = self._log_scaled_activities[~is_canonical]
         with np.errstate(divide="ignore", over="ignore", under="ignore"):
-            for itr_comp in range(self.num_comp):
-                if not self._is_canonical[itr_comp]:
-                    log_act = self._log_scaled_activities[itr_comp]
-                    if not np.isnan(log_act) and self._constraint[itr_comp] == np.exp(
-                        log_act
-                    ):
-                        compiled_constraint[itr_comp] = log_act
-                    else:
-                        compiled_constraint[itr_comp] = np.log(
-                            self._constraint[itr_comp]
-                        )
+            log_constraint = np.log(self._constraint[~is_canonical])
+        constraint[~is_canonical] = np.where(np.isnan(log_act), log_constraint, log_act)
 
         return SemiGrandCanonicalEnsembleCompiled(
-            is_canonical=np.ascontiguousarray(self._is_canonical, dtype=np.bool_),
-            constraint=np.ascontiguousarray(compiled_constraint, dtype=np.float64),
+            is_canonical=is_canonical, constraint=constraint
         )
