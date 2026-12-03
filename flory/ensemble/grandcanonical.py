@@ -18,7 +18,7 @@ from .base import EnsembleBase, EnsembleBaseCompiled
 @jitclass(
     [
         ("_num_comp", int32),  # a scalar
-        ("_scaled_activity", float64[::1]),  # a C-continuous array
+        ("_log_scaled_activity", float64[::1]),  # a C-continuous array
     ]
 )
 class GrandCanonicalEnsembleCompiled(EnsembleBaseCompiled):
@@ -27,42 +27,42 @@ class GrandCanonicalEnsembleCompiled(EnsembleBaseCompiled):
     In grand canonical ensemble, the original chemical potentials of the components are fixed.
     Therefore, the volume fractions distribution of the components in compartments can be
     obtained by scaling the Boltzmann factors according to the scaled activity,
-    
+
         .. math::
-            \phi_i^{(m)} &= e^{l_i \mu_i - 1} p_i^{(m)} \\
-                
+            \phi_i^{(m)} &= e^{l_i \mu_i - 1} p_i^{(m)} = \exp\bigl((l_i \mu_i - 1) + \ln p_i^{(m)}\bigr)
+
     where :math:`e^{l_i \mu_i - 1}` is the scaled activity, :math:`l_i` is the relative
     volumes of molecules and :math:`\mu_i` is the chemical potentials of the components by
     volume. Since (translational) entropy is always defined for each component, this class
     is only aware of the component-based description of the system.
     """
 
-    def __init__(self, scaled_activity: np.ndarray):
+    def __init__(self, log_scaled_activity: np.ndarray):
         r"""
         Args:
-            scaled_activity:
-                1D array with the size of :math:`N_\mathrm{C}`, containing the scaled
-                activities of the components, :math:`e^{l_i \mu_i - 1}`. The number
-                of components :math:`N_\mathrm{C}` is inferred from this array.
+            log_scaled_activity:
+                1D array with the size of :math:`N_\mathrm{C}`, containing the log scaled
+                activities of the components, :math:`l_i \mu_i - 1`. The number of
+                components :math:`N_\mathrm{C}` is inferred from this array.
         """
-        self._num_comp = scaled_activity.shape[0]
-        self._scaled_activity = scaled_activity  # do not affect chis
+        self._num_comp = log_scaled_activity.shape[0]
+        self._log_scaled_activity = log_scaled_activity
 
     @property
     def num_comp(self):
         return self._num_comp
 
     def normalize(
-        self, phis_comp: np.ndarray, Qs: np.ndarray, masks: np.ndarray
+        self, phis_comp: np.ndarray, log_Qs: np.ndarray, masks: np.ndarray
     ) -> np.ndarray:
-        r"""Scale Boltzmann factors to component fractions.
+        r"""Scale log Boltzmann factors to component fractions.
 
         Args:
             phis_comp:
-                Mutable component Boltzmann factors, updated in-place to component
+                Mutable component log Boltzmann factors, updated in-place to component
                 fractions.
-            Qs:
-                Single molecule partition functions of components. This parameter is
+            log_Qs:
+                Log single molecule partition functions of components. This parameter is
                 unused for grand canonical normalization.
             masks:
                 Masks indicating whether compartments are active.
@@ -70,13 +70,19 @@ class GrandCanonicalEnsembleCompiled(EnsembleBaseCompiled):
         Returns:
             The incompressibility in each compartment.
         """
-        incomp = -1.0 * np.ones_like(phis_comp[0])
+        num_part = masks.shape[0]
+        incomp = -1.0 * np.ones((num_part,))
         for itr_comp in range(self._num_comp):
-            phis_comp[itr_comp] = (
-                self._scaled_activity[itr_comp] * phis_comp[itr_comp] * masks
-            )
-            incomp += phis_comp[itr_comp]
-        incomp *= masks
+            log_act = self._log_scaled_activity[itr_comp]
+            for itr_part in range(num_part):
+                if masks[itr_part] > 0.0:
+                    val = np.exp(log_act + phis_comp[itr_comp, itr_part])
+                    phis_comp[itr_comp, itr_part] = val
+                    incomp[itr_part] += val
+                else:
+                    phis_comp[itr_comp, itr_part] = 0.0
+        for itr_part in range(num_part):
+            incomp[itr_part] *= masks[itr_part]
         return incomp
 
 
@@ -100,6 +106,7 @@ class GrandCanonicalEnsemble(EnsembleBase):
         self._scaled_activity = convert_and_broadcast(
             scaled_activity, (num_comp,), dtype=float
         )
+        self._log_scaled_activity: np.ndarray | None = None
 
     @property
     def scaled_activity(self) -> np.ndarray:
@@ -117,6 +124,7 @@ class GrandCanonicalEnsemble(EnsembleBase):
         self._scaled_activity = convert_and_broadcast(
             scaled_activity_new, (self.num_comp,), dtype=float
         )
+        self._log_scaled_activity = None
 
     @classmethod
     def from_chemical_potential(
@@ -145,8 +153,12 @@ class GrandCanonicalEnsemble(EnsembleBase):
         else:
             sizes = convert_and_broadcast(sizes, (num_comp,), dtype=float)
 
-        scaled_activity = np.exp(sizes * mus - 1)
-        return cls(num_comp, scaled_activity)
+        log_scaled_activity = (sizes * mus - 1.0).astype(np.float64)
+        with np.errstate(over="ignore", under="ignore"):
+            scaled_activity = np.exp(log_scaled_activity)
+        obj = cls(num_comp, scaled_activity)
+        obj._log_scaled_activity = log_scaled_activity
+        return obj
 
     def _compiled_impl(self) -> GrandCanonicalEnsembleCompiled:
         """Implementation of creating a compiled ensemble instance.
@@ -158,5 +170,13 @@ class GrandCanonicalEnsemble(EnsembleBase):
         Returns:
             : Instance of :class:`GrandCanonicalEnsembleCompiled`.
         """
-
-        return GrandCanonicalEnsembleCompiled(self._scaled_activity)
+        with np.errstate(divide="ignore", over="ignore", under="ignore"):
+            log_scaled_activity = np.log(self._scaled_activity).astype(np.float64)
+            if self._log_scaled_activity is not None:
+                unchanged = self._scaled_activity == np.exp(self._log_scaled_activity)
+                log_scaled_activity = np.where(
+                    unchanged, self._log_scaled_activity, log_scaled_activity
+                )
+        return GrandCanonicalEnsembleCompiled(
+            np.ascontiguousarray(log_scaled_activity, dtype=np.float64)
+        )

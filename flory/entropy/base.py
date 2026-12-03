@@ -40,36 +40,36 @@ class EntropyBaseCompiled:
     def partition(
         self, phis_comp: np.ndarray, omegas: np.ndarray, Js: np.ndarray
     ) -> np.ndarray:
-        r"""Calculate the partition function and Boltzmann factors.
+        r"""Calculate log partition functions and log Boltzmann factors.
 
-        This method calculates the Boltzmann factors :math:`p_i^{(m)}` of the components
-        under the mean fields :paramref:`omegas` and stores them in :paramref:`phis_comp`
-        as the volume fractions of components before normalization. This method must
-        return the single molecule partition functions of the components :math:`Q_i`,
-        which is the sum of the Boltzmann factors weighted by the volumes of compartments
-        :math:`J_m` in :paramref:`Js`. Note that :paramref:`omegas` contains the mean
-        fields for the features :math:`w_r^{(m)}` instead of components. For example when
-        we have polydispersity of the molecule sizes, all the polydispersed components of
-        the same kind share the same external fields, but with different volume fractions.
-        In such cases the number of features :math:`N_\mathrm{S}` can be much smaller than
-        number of components :math:`N_\mathrm{C}`. This method acts as the mapping from
+        This method calculates the log Boltzmann factors :math:`\ln p_i^{(m)}` of the
+        components under the mean fields :paramref:`omegas` and stores them in
+        :paramref:`phis_comp` before normalization. This method must return the log single
+        molecule partition functions :math:`\ln Q_i`, computed stably via log-sum-exp
+        weighted by the active compartment volumes :math:`J_m > 0` in :paramref:`Js`.
+        Note that :paramref:`omegas` contains the mean fields for the features
+        :math:`w_r^{(m)}` instead of components. For example when we have polydispersity
+        of the molecule sizes, all the polydispersed components of the same kind share
+        the same external fields, but with different volume fractions. In such cases the
+        number of features :math:`N_\mathrm{S}` can be much smaller than number of
+        components :math:`N_\mathrm{C}`. This method acts as the mapping from
         feature-based description of the system to the component-based description of the
         system. Note that this method should modify :paramref:`phis_comp` directly.
 
         Args:
             phis_comp:
                 Output. The 2D array with the size of :math:`N_\mathrm{C} \times N_\mathrm{M}`,
-                containing Boltzmann factors :math:`p_i^{(m)}`, namely the volume
-                fractions of components before normalization.
+                containing log Boltzmann factors :math:`\ln p_i^{(m)}` before
+                normalization.
             omegas:
                 Constant. The 2D array with the size of :math:`N_\mathrm{S} \times N_\mathrm{M}`,
-                containing the mean field felt by the features :math:`\phi_r^{(m)}`.
+                containing the mean field felt by the features :math:`w_r^{(m)}`.
             Js:
                 Constant. The 1D array with the size of :math:`N_\mathrm{M}`, containing the relative
                 volumes of compartments :math:`J_m`.
 
         Returns:
-            : The single molecule partition functions of components :math:`Q_i`.
+            : The log single molecule partition functions of components :math:`\ln Q_i`.
         """
         raise NotImplementedError
 
